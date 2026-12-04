@@ -119,6 +119,67 @@ async function run() {
       }
     });
 
+    // 4. PATCH /books/:id — update a book (protected, owner only)
+    app.patch("/books/:id", verifyToken, async (req, res) => {
+      try {
+        const { id } = req.params;
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).json({ message: "Invalid book ID" });
+        }
+
+        const existing = await booksCollection.findOne({ _id: new ObjectId(id) });
+        if (!existing) {
+          return res.status(404).json({ message: "Book not found" });
+        }
+        if (existing.addedByEmail !== req.user.email) {
+          return res.status(403).json({ message: "Forbidden: You can only edit your own books" });
+        }
+
+        const { title, author, category, image, description, totalCopies } = req.body;
+        const updateDoc = {
+          $set: {
+            ...(title !== undefined && { title }),
+            ...(author !== undefined && { author }),
+            ...(category !== undefined && { category }),
+            ...(image !== undefined && { image }),
+            ...(description !== undefined && { description }),
+            ...(totalCopies !== undefined && {
+              totalCopies: Math.max(0, Number(totalCopies)),
+            }),
+          },
+        };
+
+        await booksCollection.updateOne({ _id: new ObjectId(id) }, updateDoc);
+        const updated = await booksCollection.findOne({ _id: new ObjectId(id) });
+        res.json(updated);
+      } catch (err) {
+        res.status(500).json({ message: "Failed to update book", error: err.message });
+      }
+    });
+
+    // 5. DELETE /books/:id — delete a book (protected, owner only)
+    app.delete("/books/:id", verifyToken, async (req, res) => {
+      try {
+        const { id } = req.params;
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).json({ message: "Invalid book ID" });
+        }
+
+        const existing = await booksCollection.findOne({ _id: new ObjectId(id) });
+        if (!existing) {
+          return res.status(404).json({ message: "Book not found" });
+        }
+        if (existing.addedByEmail !== req.user.email) {
+          return res.status(403).json({ message: "Forbidden: You can only delete your own books" });
+        }
+
+        await booksCollection.deleteOne({ _id: new ObjectId(id) });
+        res.json({ deleted: true, id });
+      } catch (err) {
+        res.status(500).json({ message: "Failed to delete book", error: err.message });
+      }
+    });
+
     app.listen(port, () => {
       console.log(`BookNook server listening on port ${port}`);
     });
