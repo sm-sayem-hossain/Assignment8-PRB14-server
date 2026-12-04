@@ -82,6 +82,43 @@ async function run() {
       }
     });
 
+    // 3. POST /books — add a book (protected)
+    app.post("/books", verifyToken, async (req, res) => {
+      try {
+        const {
+          title,
+          author,
+          category,
+          image,
+          description,
+          totalCopies,
+          addedByName,
+          addedByEmail,
+        } = req.body;
+
+        if (!title || !author || !category || !image || !description) {
+          return res.status(400).json({ message: "All book fields are required" });
+        }
+
+        const newBook = {
+          title,
+          author,
+          category,
+          image,
+          description,
+          totalCopies: Math.max(1, Number(totalCopies) || 1),
+          addedByName: addedByName || req.user.name || "Reader",
+          addedByEmail: addedByEmail || req.user.email,
+          addedAt: new Date().toISOString(),
+        };
+
+        const result = await booksCollection.insertOne(newBook);
+        res.status(201).json({ ...newBook, _id: result.insertedId });
+      } catch (err) {
+        res.status(500).json({ message: "Failed to add book", error: err.message });
+      }
+    });
+
     app.listen(port, () => {
       console.log(`BookNook server listening on port ${port}`);
     });
