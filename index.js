@@ -36,10 +36,50 @@ const client = new MongoClient(process.env.MONGODB_URI);
 async function run() {
   try {
     await client.connect();
+    const db = client.db(process.env.DB_NAME || "booknook");
+    const booksCollection = db.collection("books");
+    const borrowsCollection = db.collection("borrows");
+
     console.log("Connected to MongoDB Atlas successfully!");
 
     app.get("/", (req, res) => {
       res.send("BookNook Server is running");
+    });
+
+    // 1. GET /books — get all books (public), supports ?limit=6 & ?email=...
+    app.get("/books", async (req, res) => {
+      try {
+        const limit = parseInt(req.query.limit, 10);
+        const email = req.query.email;
+        const query = email ? { addedByEmail: email } : {};
+
+        let cursor = booksCollection.find(query).sort({ addedAt: -1 });
+        if (!Number.isNaN(limit) && limit > 0) {
+          cursor = cursor.limit(limit);
+        }
+
+        const books = await cursor.toArray();
+        res.json(books);
+      } catch (err) {
+        res.status(500).json({ message: "Failed to fetch books", error: err.message });
+      }
+    });
+
+    // 2. GET /books/:id — get one book (protected)
+    app.get("/books/:id", verifyToken, async (req, res) => {
+      try {
+        const { id } = req.params;
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).json({ message: "Invalid book ID" });
+        }
+        const book = await booksCollection.findOne({ _id: new ObjectId(id) });
+        if (!book) {
+          return res.status(404).json({ message: "Book not found" });
+        }
+        res.json(book);
+      } catch (err) {
+        res.status(500).json({ message: "Failed to fetch book", error: err.message });
+      }
     });
 
     app.listen(port, () => {
