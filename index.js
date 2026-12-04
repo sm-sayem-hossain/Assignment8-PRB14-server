@@ -231,6 +231,50 @@ async function run() {
       }
     });
 
+    // 7. GET /borrows — get the borrows of the logged in user (protected)
+    app.get("/borrows", verifyToken, async (req, res) => {
+      try {
+        const borrows = await borrowsCollection
+          .find({ userEmail: req.user.email })
+          .sort({ _id: -1 })
+          .toArray();
+        res.json(borrows);
+      } catch (err) {
+        res.status(500).json({ message: "Failed to fetch borrows", error: err.message });
+      }
+    });
+
+    // 8. DELETE /borrows/:id — return a book (protected, uses $inc to increase copy)
+    app.delete("/borrows/:id", verifyToken, async (req, res) => {
+      try {
+        const { id } = req.params;
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).json({ message: "Invalid borrow ID" });
+        }
+
+        const borrowRecord = await borrowsCollection.findOne({ _id: new ObjectId(id) });
+        if (!borrowRecord) {
+          return res.status(404).json({ message: "Borrow record not found" });
+        }
+        if (borrowRecord.userEmail !== req.user.email) {
+          return res.status(403).json({ message: "Forbidden" });
+        }
+
+        await borrowsCollection.deleteOne({ _id: new ObjectId(id) });
+
+        if (ObjectId.isValid(borrowRecord.bookId)) {
+          await booksCollection.updateOne(
+            { _id: new ObjectId(borrowRecord.bookId) },
+            { $inc: { totalCopies: 1 } }
+          );
+        }
+
+        res.json({ returned: true, id });
+      } catch (err) {
+        res.status(500).json({ message: "Failed to return book", error: err.message });
+      }
+    });
+
     app.listen(port, () => {
       console.log(`BookNook server listening on port ${port}`);
     });
