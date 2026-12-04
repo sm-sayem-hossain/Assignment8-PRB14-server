@@ -180,6 +180,57 @@ async function run() {
       }
     });
 
+    // 6. POST /borrows — borrow a book (protected, uses $inc & prevents double borrow)
+    app.post("/borrows", verifyToken, async (req, res) => {
+      try {
+        const { bookId, returnDate } = req.body;
+        const userEmail = req.user.email;
+
+        if (!bookId || !ObjectId.isValid(bookId)) {
+          return res.status(400).json({ message: "Valid bookId is required" });
+        }
+
+        const book = await booksCollection.findOne({ _id: new ObjectId(bookId) });
+        if (!book) {
+          return res.status(404).json({ message: "Book not found" });
+        }
+
+        if (book.totalCopies <= 0) {
+          return res.status(400).json({ message: "Book is currently not available" });
+        }
+
+        const alreadyBorrowed = await borrowsCollection.findOne({
+          bookId,
+          userEmail,
+        });
+        if (alreadyBorrowed) {
+          return res.status(400).json({ message: "You have already borrowed this book" });
+        }
+
+        const borrowDoc = {
+          bookId,
+          bookTitle: book.title,
+          bookImage: book.image,
+          userEmail,
+          borrowDate: new Date().toISOString().split("T")[0],
+          returnDate:
+            returnDate ||
+            new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
+        };
+
+        const result = await borrowsCollection.insertOne(borrowDoc);
+
+        await booksCollection.updateOne(
+          { _id: new ObjectId(bookId) },
+          { $inc: { totalCopies: -1 } }
+        );
+
+        res.status(201).json({ ...borrowDoc, _id: result.insertedId });
+      } catch (err) {
+        res.status(500).json({ message: "Failed to borrow book", error: err.message });
+      }
+    });
+
     app.listen(port, () => {
       console.log(`BookNook server listening on port ${port}`);
     });
